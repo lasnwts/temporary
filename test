@@ -1,5 +1,5 @@
 
-package ru.usb.get_trigger_okb_rtm.service.ftps;
+package ru.usb.ftps_client;
 
 import org.apache.commons.net.ftp.FTPSClient;
 import org.apache.commons.net.util.TrustManagerUtils;
@@ -13,6 +13,7 @@ import java.io.IOException;
 import java.net.Socket;
 import java.security.GeneralSecurityException;
 import java.security.SecureRandom;
+import java.util.Arrays;
 
 public class BouncyCastleFtpsClient extends FTPSClient {
 
@@ -55,6 +56,41 @@ public class BouncyCastleFtpsClient extends FTPSClient {
         context.init(null, trustManagers, new SecureRandom());
 
         return context;
+    }
+
+    @Override
+    protected Socket _openDataConnection_(
+            String command,
+            String arg
+    ) throws IOException {
+
+        Socket socket = super._openDataConnection_(command, arg);
+
+        if (socket instanceof BCSSLSocket dataSslSocket) {
+
+            BCExtendedSSLSession dataSession =
+                    dataSslSocket.getBCSession();
+
+            if (dataSession == null) {
+                System.out.println("[FTPS] ERROR: Data TLS session is null");
+                return socket;
+            }
+
+            boolean sameSession = Arrays.equals(
+                    controlSession.getId(),
+                    dataSession.getId()
+            );
+
+            System.out.println("[FTPS] DATA TLS SESSION:");
+            System.out.println("  Protocol: " + dataSession.getProtocol());
+            System.out.println("  PeerHost: " + dataSession.getPeerHost());
+            System.out.println("  SessionId: " + bytesToHex(dataSession.getId()));
+            System.out.println("  ControlSessionId: "
+                    + bytesToHex(controlSession.getId()));
+            System.out.println("  Same session ID: " + sameSession);
+        }
+
+        return socket;
     }
 
     /**
@@ -115,8 +151,6 @@ public class BouncyCastleFtpsClient extends FTPSClient {
                 + ", host=" + ftpsHost
                 + ", controlSessionId=" + bytesToHex(controlSession.getId()));
 
-        // Устанавливаем протокол TLS 1.2
-        dataSslSocket.setEnabledProtocols(TLS_PROTOCOLS);
 
         // Устанавливаем реальное DNS-имя FTPS-сервера
         dataSslSocket.setHost(ftpsHost);
