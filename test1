@@ -1,3 +1,4 @@
+
 package ru.usb.ftps_client.service;
 
 import org.apache.commons.net.ftp.FTP;
@@ -77,7 +78,11 @@ public class FtpsService {
             checkReply(client, "PROT P");
 
             client.enterLocalPassiveMode();
-            client.setFileType(FTP.BINARY_FILE_TYPE);
+            client.setFileType(
+                    props.isBinaryMode()
+                            ? FTP.BINARY_FILE_TYPE
+                            : FTP.ASCII_FILE_TYPE
+            );
 
             return client;
 
