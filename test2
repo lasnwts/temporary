@@ -1,0 +1,16 @@
+
+package ru.usb.ftps_client;
+
+import org.apache.commons.net.ftp.FTPSClient;
+
+public class JdkFtpsClient extends FTPSClient {
+
+    private static final String[] TLS_PROTOCOLS = {"TLSv1.2"};
+
+    public JdkFtpsClient() {
+        super(false); // Explicit FTPS, стандартный JSSE
+        setEnabledProtocols(TLS_PROTOCOLS);
+        setUseEPSVwithIPv4(true);
+        setControlEncoding("UTF-8");
+    }
+}
