@@ -102,20 +102,20 @@ public class FtpsService {
                 );
             }
 
-            // 4. Настройка защищённого канала передачи данных
-            if (!ftpsClient.execPBSZ(0)) {
-                throw new IOException(
-                        "Ошибка выполнения PBSZ 0. Ответ: "
-                                + ftpsClient.getReplyString().trim()
-                );
+            ftpsClient.execPBSZ(0);
+
+            if (ftpsClient.getReplyCode() != 200) {
+                throw new IOException("Ошибка выполнения PBSZ 0. Ответ: "
+                        + ftpsClient.getReplyString().trim());
             }
 
-            if (!ftpsClient.execPROT("P")) {
-                throw new IOException(
-                        "Не удалось установить защищённый канал PROT P. Ответ: "
-                                + ftpsClient.getReplyString().trim()
-                );
+            ftpsClient.execPROT("P");
+
+            if (ftpsClient.getReplyCode() != 200) {
+                throw new IOException("Не удалось установить PROT P. Ответ: "
+                        + ftpsClient.getReplyString().trim());
             }
+            
 
             // 5. Пассивный режим
             ftpsClient.setUseEPSVwithIPv4(true);
@@ -196,9 +196,9 @@ public class FtpsService {
             closeQuietly(ftpsClient);
         }
     }
-    
-    
-    
+
+
+
     // ============================================================
     // Фабрика FTPS-клиента на базе Bouncy Castle
     // ============================================================
