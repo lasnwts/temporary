@@ -115,7 +115,7 @@ public class FtpsService {
                 throw new IOException("Не удалось установить PROT P. Ответ: "
                         + ftpsClient.getReplyString().trim());
             }
-            
+
 
             // 5. Пассивный режим
             ftpsClient.setUseEPSVwithIPv4(true);
