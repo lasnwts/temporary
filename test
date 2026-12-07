@@ -1,5 +1,5 @@
 
-package ru.usb.ftps_client;
+package ru.usb.get_trigger_okb_rtm.service.ftps;
 
 import org.apache.commons.net.ftp.FTPSClient;
 import org.apache.commons.net.util.TrustManagerUtils;
@@ -16,19 +16,27 @@ import java.security.SecureRandom;
 
 public class BouncyCastleFtpsClient extends FTPSClient {
 
+    private static final String[] TLS_PROTOCOLS = {"TLSv1.2"};
+
+    private final String ftpsHost;
+
     private BCExtendedSSLSession controlSession;
 
-    public BouncyCastleFtpsClient(boolean isImplicit)
-            throws GeneralSecurityException {
+    public BouncyCastleFtpsClient(
+            boolean isImplicit,
+            String ftpsHost
+    ) throws GeneralSecurityException {
 
         super(isImplicit, createSSLContext());
 
-        // Оставляем TLS 1.2 для первоначальной диагностики.
-        setEnabledProtocols(new String[]{"TLSv1.2"});
+        if (ftpsHost == null || ftpsHost.isBlank()) {
+            throw new IllegalArgumentException("FTPS host is empty");
+        }
 
+        this.ftpsHost = ftpsHost;
+
+        setEnabledProtocols(TLS_PROTOCOLS);
         setUseEPSVwithIPv4(true);
-
-        // Кодировка команд FTP.
         setControlEncoding("UTF-8");
     }
 
@@ -44,115 +52,93 @@ public class BouncyCastleFtpsClient extends FTPSClient {
                 TrustManagerUtils.getValidateServerCertificateTrustManager()
         };
 
-        context.init(
-                null,
-                trustManagers,
-                new SecureRandom()
-        );
+        context.init(null, trustManagers, new SecureRandom());
 
         return context;
     }
 
-
     /**
-     * Получаем управляющую TLS-сессию
-     * после завершения TLS handshake.
-     */
-@Override
-protected void _connectAction_() throws IOException {
-
-    super._connectAction_();
-
-    if (!(_socket_ instanceof BCSSLSocket sslSocket)) {
-        throw new IOException(
-                "Control socket не является BCSSLSocket"
-        );
-    }
-
-    controlSession = sslSocket.getBCSession();
-
-    if (controlSession == null || !controlSession.isValid()) {
-        throw new IOException(
-                "Управляющая TLS-сессия отсутствует или недействительна"
-        );
-    }
-
-    System.out.println(
-            "[FTPS] Control session:"
-                    + " protocol=" + controlSession.getProtocol()
-                    + ", peerHost=" + controlSession.getPeerHost()
-                    + ", sessionId=" + bytesToHex(controlSession.getId())
-    );
-
-    // ВАЖНО:
-    // Управляющая TLS-сессия уже создана.
-    // Для последующих data-соединений запрещаем
-    // создание новой TLS-сессии.
-    setEnabledSessionCreation(false);
-
-    System.out.println(
-            "[FTPS] Новые TLS-сессии для data connection запрещены"
-    );
-}
-
-    /**
-     * Подготовка TLS-сокета канала данных.
-     * Вызывается до TLS handshake.
+     * Управляющее TLS-соединение.
+     * Сохраняем установленную TLS-сессию для последующего
+     * повторного использования на data-соединении.
      */
     @Override
-    protected void _prepareDataSocket_(Socket socket)
-            throws IOException {
+    protected void _connectAction_() throws IOException {
+
+        super._connectAction_();
+
+        if (!(_socket_ instanceof BCSSLSocket sslSocket)) {
+            throw new IOException(
+                    "Control socket is not BCSSLSocket: "
+                            + _socket_.getClass().getName()
+            );
+        }
+
+        controlSession = sslSocket.getBCSession();
+
+        if (controlSession == null || !controlSession.isValid()) {
+            throw new IOException(
+                    "Control TLS session is absent or invalid"
+            );
+        }
+
+        System.out.println("[FTPS] Control session established:"
+                + " host=" + ftpsHost
+                + ", peerHost=" + controlSession.getPeerHost()
+                + ", protocol=" + controlSession.getProtocol()
+                + ", cipher=" + controlSession.getCipherSuite()
+                + ", sessionId=" + bytesToHex(controlSession.getId()));
+    }
+
+    /**
+     * Data TLS-соединение.
+     * Передаём ему конкретную сессию управляющего соединения.
+     */
+    @Override
+    protected void _prepareDataSocket_(Socket socket) throws IOException {
 
         if (!(socket instanceof BCSSLSocket dataSslSocket)) {
             throw new IOException(
-                    "Data socket не является BCSSLSocket: "
+                    "Data socket is not BCSSLSocket: "
                             + socket.getClass().getName()
             );
         }
 
         if (controlSession == null || !controlSession.isValid()) {
             throw new IOException(
-                    "Нет действующей управляющей TLS-сессии"
+                    "Control TLS session is absent or invalid"
             );
         }
 
-        String peerHost = controlSession.getPeerHost();
+        System.out.println("[FTPS] Preparing data socket:"
+                + " remote=" + socket.getRemoteSocketAddress()
+                + ", host=" + ftpsHost
+                + ", controlSessionId=" + bytesToHex(controlSession.getId()));
 
-        if (peerHost == null || peerHost.isBlank()) {
-            throw new IOException(
-                    "Не удалось получить peerHost управляющей TLS-сессии"
-            );
-        }
+        // Устанавливаем протокол TLS 1.2
+        dataSslSocket.setEnabledProtocols(TLS_PROTOCOLS);
 
-        System.out.println(
-                "[FTPS] Preparing data TLS socket:"
-                        + " remote=" + socket.getRemoteSocketAddress()
-                        + ", peerHost=" + peerHost
-                        + ", controlSessionId="
-                        + bytesToHex(controlSession.getId())
-        );
+        // Устанавливаем реальное DNS-имя FTPS-сервера
+        dataSslSocket.setHost(ftpsHost);
 
-        // 1. Указываем имя TLS-сервера.
-        // Важно для SNI и правильного определения peerHost.
-        dataSslSocket.setHost(peerHost);
-
-        // 2. Передаём управляющую TLS-сессию
-        // для принудительного Session Resumption.
+        // Передаём конкретную сессию управляющего соединения
         dataSslSocket.setBCSessionToResume(controlSession);
 
-        System.out.println(
-                "[FTPS] Control session передана в data socket"
-        );
+        System.out.println("[FTPS] Control session assigned to data socket");
     }
 
     private static String bytesToHex(byte[] bytes) {
 
-        StringBuilder sb = new StringBuilder();
-
-        for (byte b : bytes) {
-            sb.append(String.format("%02x", b));
+        if (bytes == null) {
+            return "null";
         }
 
-        return sb.toString();
+        StringBuilder result = new StringBuilder();
+
+        for (byte b : bytes) {
+            result.append(String.format("%02x", b));
+        }
+
+        return result.toString();
     }
 }
