@@ -1,411 +1,291 @@
-package ru.usb.ftps_client;
+package ru.usb.ftps_client.service;
 
-import org.apache.commons.net.PrintCommandListener;
 import org.apache.commons.net.ftp.FTP;
-import org.apache.commons.net.ftp.FTPClientConfig;
 import org.apache.commons.net.ftp.FTPFile;
-import org.apache.commons.net.ftp.FTPSClient;
+import org.apache.commons.net.ftp.FTPReply;
 import org.springframework.stereotype.Service;
+import ru.usb.ftps_client.BouncyCastleFtpsClient;
+import ru.usb.ftps_client.FtpsProperties;
 
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
-import java.io.PrintWriter;
 import java.security.GeneralSecurityException;
+import java.util.Arrays;
+import java.util.List;
 
 @Service
 public class FtpsService {
+
     private final FtpsProperties props;
 
     public FtpsService(FtpsProperties props) {
         this.props = props;
     }
 
-    // ============================================================
-    // Скачивание файла
-    // ============================================================
-    public void downloadFile(String remoteFilePath, OutputStream outputStream) throws IOException {
-        // BouncyCastleFtpsClient корректно переиспользует TLS-сессию
-        // канала управления для канала данных (без рефлексии).
-        FTPSClient ftpsClient = createFtpsClient();
-        ftpsClient.setConnectTimeout(15000);
-        ftpsClient.setDefaultTimeout(30000);
-        ftpsClient.setDataTimeout(
-                java.time.Duration.ofSeconds(60)
-        );
-        try {
-            ftpsClient.connect(props.getHost(), props.getPort());
-            if (!ftpsClient.login(props.getUsername(), props.getPassword())) {
-                throw new IOException("Не удалось авторизоваться на FTPS сервере.");
-            }
-            // Защита канала данных — обязательно ДО retrieveFile
-            ftpsClient.execPBSZ(0);
-            ftpsClient.execPROT("P");
-            if (props.isBinaryMode()) {
-                ftpsClient.setFileType(FTP.BINARY_FILE_TYPE);
-            }
-            ftpsClient.setUseEPSVwithIPv4(true);
-            ftpsClient.enterLocalPassiveMode();
-            boolean success = ftpsClient.retrieveFile(remoteFilePath, outputStream);
-            if (!success) {
-                throw new IOException("Ошибка при скачивании файла: " + remoteFilePath
-                        + " (код ответа: " + ftpsClient.getReplyCode() + ")");
-            }
-        } finally {
-            closeQuietly(ftpsClient);
-        }
-    }
+    private BouncyCastleFtpsClient createFtpsClient()
+            throws IOException {
 
-    // ============================================================
-// Получение списка файлов
-// ============================================================
-    public FTPFile[] listFiles(String remoteDirectory) throws IOException {
-
-        FTPSClient ftpsClient = createFtpsClient();
-
-        ftpsClient.setConnectTimeout(15000);
-        ftpsClient.setDefaultTimeout(30000);
-        ftpsClient.setDataTimeout(
-                java.time.Duration.ofSeconds(60)
-        );
-
-        // Диагностика FTP-команд и ответов сервера
-        ftpsClient.addProtocolCommandListener(
-                new PrintCommandListener(
-                        new PrintWriter(System.out, true),
-                        true
-                )
-        );
-
-        try {
-            // 1. Подключение к FTPS-серверу
-            ftpsClient.connect(
-                    props.getHost(),
-                    props.getPort()
-            );
-
-            // 2. Проверка подключения
-            if (!ftpsClient.isConnected()) {
-                throw new IOException(
-                        "Не удалось установить соединение с FTPS-сервером."
-                );
-            }
-
-            // 3. Авторизация
-            if (!ftpsClient.login(
-                    props.getUsername(),
-                    props.getPassword()
-            )) {
-                throw new IOException(
-                        "Не удалось авторизоваться на FTPS сервере. Ответ: "
-                                + ftpsClient.getReplyString().trim()
-                );
-            }
-
-            ftpsClient.execPBSZ(0);
-
-            if (ftpsClient.getReplyCode() != 200) {
-                throw new IOException("Ошибка выполнения PBSZ 0. Ответ: "
-                        + ftpsClient.getReplyString().trim());
-            }
-
-            ftpsClient.execPROT("P");
-
-            if (ftpsClient.getReplyCode() != 200) {
-                throw new IOException("Не удалось установить PROT P. Ответ: "
-                        + ftpsClient.getReplyString().trim());
-            }
-
-
-            // 5. Пассивный режим
-            ftpsClient.setUseEPSVwithIPv4(true);
-            ftpsClient.enterLocalPassiveMode();
-
-            // 6. Переход в удалённую директорию
-            if (remoteDirectory != null && !remoteDirectory.isBlank()) {
-
-                boolean changed = ftpsClient.changeWorkingDirectory(
-                        remoteDirectory
-                );
-
-                if (!changed) {
-                    throw new IOException(
-                            "Не удалось перейти в директорию: "
-                                    + remoteDirectory
-                                    + ". Ответ: "
-                                    + ftpsClient.getReplyString().trim()
-                    );
-                }
-            }
-
-            // 7. Получение списка файлов
-            // ВАЖНО:
-            // Не вызывать setEnabledSessionCreation(false)!
-            // BouncyCastleFtpsClient самостоятельно передаёт
-            // TLS-сессию CONTROL в DATA-соединение.
-
-            System.out.println("[FTPS] Requesting directory listing...");
-
-            FTPFile[] files = ftpsClient.listFiles();
-
-            // 8. Если LIST не вернул файлов, пробуем MLSD
-            if (files == null || files.length == 0) {
-
-                System.out.println(
-                        "[FTPS] LIST returned no files. Trying MLSD..."
-                );
-
-                files = ftpsClient.mlistDir();
-            }
-
-            // 9. Проверка результата
-            if (files == null) {
-                throw new IOException(
-                        "Не удалось получить список файлов. "
-                                + "LIST и MLSD не вернули результат. "
-                                + "Код ответа: "
-                                + ftpsClient.getReplyCode()
-                                + ", ответ: "
-                                + ftpsClient.getReplyString().trim()
-                );
-            }
-
-            // 10. Диагностика полученных записей
-            System.out.println(
-                    "[FTPS] Files found: " + files.length
-            );
-
-            for (FTPFile file : files) {
-
-                if (file == null || !file.isValid()) {
-
-                    System.out.println(
-                            "[FTPS] Unrecognized directory entry: "
-                                    + (file == null
-                                    ? "null"
-                                    : file.getRawListing())
-                    );
-                }
-            }
-
-            return files;
-
-        } finally {
-
-            // 11. Корректное закрытие FTPS-соединения
-            closeQuietly(ftpsClient);
-        }
-    }
-
-
-
-    // ============================================================
-    // Фабрика FTPS-клиента на базе Bouncy Castle
-    // ============================================================
-
-    /**
-     * Создаёт {@link BouncyCastleFtpsClient}, который корректно переиспользует
-     * TLS-сессию канала управления для канала данных — без рефлексии и без
-     * зависимости от внутренних классов JDK.
-     *
-     * <p>Проверяемое {@link GeneralSecurityException} (возникает при инициализации
-     * {@code SSLContext}) заворачивается в {@link IOException}, чтобы не менять
-     * публичные сигнатуры методов сервиса.</p>
-     */
-    private FTPSClient createFtpsClient() throws IOException {
         try {
             return new BouncyCastleFtpsClient(
                     props.isImplicit(),
                     props.getHost()
             );
         } catch (GeneralSecurityException e) {
-            throw new IOException("Не удалось инициализировать SSL-контекст для FTPS", e);
+            throw new IOException(
+                    "Cannot initialize BouncyCastle FTPS client", e
+            );
         }
     }
 
-    // ============================================================
-    // Вспомогательные методы
-    // ============================================================
-    private void closeQuietly(FTPSClient ftpsClient) {
+    /**
+     * Подключение и авторизация.
+     */
+    private BouncyCastleFtpsClient connect()
+            throws IOException {
 
-        if (ftpsClient == null || !ftpsClient.isConnected()) {
+        BouncyCastleFtpsClient client = createFtpsClient();
+
+        try {
+            client.connect(props.getHost(), props.getPort());
+
+            int replyCode = client.getReplyCode();
+
+            if (!FTPReply.isPositiveCompletion(replyCode)) {
+                throw new IOException(
+                        "FTPS server refused connection: "
+                                + replyCode + " "
+                                + client.getReplyString()
+                );
+            }
+
+            if (!client.login(
+                    props.getUsername(),
+                    props.getPassword())) {
+
+                throw new IOException(
+                        "FTPS login failed: "
+                                + client.getReplyCode() + " "
+                                + client.getReplyString()
+                );
+            }
+
+            client.execPBSZ(0);
+            checkReply(client, "PBSZ");
+
+            client.execPROT("P");
+            checkReply(client, "PROT P");
+
+            client.enterLocalPassiveMode();
+            client.setFileType(FTP.BINARY_FILE_TYPE);
+
+            return client;
+
+        } catch (IOException | RuntimeException e) {
+            closeQuietly(client);
+            throw e;
+        }
+    }
+
+    /**
+     * Проверка положительного ответа сервера.
+     */
+    private void checkReply(
+            BouncyCastleFtpsClient client,
+            String operation) throws IOException {
+
+        if (!FTPReply.isPositiveCompletion(client.getReplyCode())) {
+            throw new IOException(
+                    operation + " failed: "
+                            + client.getReplyCode() + " "
+                            + client.getReplyString()
+            );
+        }
+    }
+
+    /**
+     * Получение списка файлов.
+     */
+    public List<FTPFile> listFiles(String directory)
+            throws IOException {
+
+        BouncyCastleFtpsClient client = connect();
+
+        try {
+            if (directory != null && !directory.isBlank()) {
+                if (!client.changeWorkingDirectory(directory)) {
+                    throw new IOException(
+                            "Cannot change directory: " + directory
+                                    + "; server response: "
+                                    + client.getReplyString()
+                    );
+                }
+            }
+
+            FTPFile[] files = client.listFiles();
+
+            // Важно: пустой результат и ошибка LIST — разные ситуации.
+            // Не запускаем MLSD после 425.
+            if (!FTPReply.isPositiveCompletion(client.getReplyCode())) {
+                throw new IOException(
+                        "LIST failed: "
+                                + client.getReplyCode() + " "
+                                + client.getReplyString()
+                );
+            }
+
+            if (files == null) {
+                return List.of();
+            }
+
+            return Arrays.asList(files);
+
+        } finally {
+            closeQuietly(client);
+        }
+    }
+
+    /**
+     * Скачивание файла с FTPS-сервера.
+     */
+    public boolean downloadFile(
+            String remoteFile,
+            OutputStream outputStream) throws IOException {
+
+        BouncyCastleFtpsClient client = connect();
+
+        try {
+            boolean result = client.retrieveFile(
+                    remoteFile,
+                    outputStream
+            );
+
+            if (!result) {
+                throw new IOException(
+                        "Download failed: "
+                                + client.getReplyCode() + " "
+                                + client.getReplyString()
+                );
+            }
+
+            return true;
+
+        } finally {
+            closeQuietly(client);
+        }
+    }
+
+    /**
+     * Загрузка файла на FTPS-сервер.
+     */
+    public boolean uploadFile(
+            String remoteFile,
+            InputStream inputStream) throws IOException {
+
+        BouncyCastleFtpsClient client = connect();
+
+        try {
+            boolean result = client.storeFile(
+                    remoteFile,
+                    inputStream
+            );
+
+            if (!result) {
+                throw new IOException(
+                        "Upload failed: "
+                                + client.getReplyCode() + " "
+                                + client.getReplyString()
+                );
+            }
+
+            return true;
+
+        } finally {
+            closeQuietly(client);
+        }
+    }
+
+    /**
+     * Удаление файла.
+     */
+    public boolean deleteFile(String remoteFile)
+            throws IOException {
+
+        BouncyCastleFtpsClient client = connect();
+
+        try {
+            boolean result = client.deleteFile(remoteFile);
+
+            if (!result) {
+                throw new IOException(
+                        "Delete failed: "
+                                + client.getReplyCode() + " "
+                                + client.getReplyString()
+                );
+            }
+
+            return true;
+
+        } finally {
+            closeQuietly(client);
+        }
+    }
+
+    /**
+     * Удаление каталога.
+     */
+    public boolean removeDirectory(String remoteDirectory)
+            throws IOException {
+
+        BouncyCastleFtpsClient client = connect();
+
+        try {
+            boolean result = client.removeDirectory(remoteDirectory);
+
+            if (!result) {
+                throw new IOException(
+                        "Remove directory failed: "
+                                + client.getReplyCode() + " "
+                                + client.getReplyString()
+                );
+            }
+
+            return true;
+
+        } finally {
+            closeQuietly(client);
+        }
+    }
+
+    /**
+     * Завершение работы с FTPS.
+     */
+    private void closeQuietly(BouncyCastleFtpsClient client) {
+
+        if (client == null) {
             return;
         }
 
         try {
-            ftpsClient.logout();
-        } catch (IOException e) {
-            System.err.println(
-                    "[FTPS] Logout error: " + e.getMessage()
-            );
+            if (client.isConnected()) {
+                try {
+                    client.logout();
+                } catch (IOException e) {
+                    System.err.println(
+                            "[FTPS] Logout error: " + e.getMessage()
+                    );
+                }
+            }
         } finally {
             try {
-                ftpsClient.disconnect();
+                if (client.isConnected()) {
+                    client.disconnect();
+                }
             } catch (IOException e) {
                 System.err.println(
                         "[FTPS] Disconnect error: " + e.getMessage()
                 );
             }
         }
-    }
-
-    /**
-     * Удаляет пустую директорию на FTPS-сервере командой RMD.
-     *
-     * @param remoteDirPath полный путь к директории (например, "/upload/old")
-     * @throws IOException если директория не пуста, не найдена или нет прав
-     */
-    public void removeDirectory(String remoteDirPath) throws IOException {
-        if (remoteDirPath == null || remoteDirPath.isBlank()) {
-            throw new IllegalArgumentException("Путь к директории не может быть пустым.");
-        }
-        FTPSClient ftpsClient = createFtpsClient();
-        ftpsClient.setConnectTimeout(15000);
-        ftpsClient.setDefaultTimeout(30000);
-        ftpsClient.setDataTimeout(
-                java.time.Duration.ofSeconds(60)
-        );
-        ftpsClient.addProtocolCommandListener(
-                new PrintCommandListener(new PrintWriter(System.out), true)
-        );
-        try {
-            ftpsClient.connect(props.getHost(), props.getPort());
-            if (!ftpsClient.login(props.getUsername(), props.getPassword())) {
-                throw new IOException("Не удалось авторизоваться на FTPS сервере.");
-            }
-            ftpsClient.execPBSZ(0);
-            ftpsClient.execPROT("P");
-            ftpsClient.setUseEPSVwithIPv4(true);
-            ftpsClient.enterLocalPassiveMode();
-            boolean removed = ftpsClient.removeDirectory(remoteDirPath);
-            if (!removed) {
-                int replyCode = ftpsClient.getReplyCode();
-                String replyString = ftpsClient.getReplyString();
-                throw new IOException(String.format(
-                        "Не удалось удалить директорию '%s'. Код ответа: %d, ответ: %s",
-                        remoteDirPath, replyCode, replyString.trim()));
-            }
-            System.out.println(" Директория удалена: " + remoteDirPath);
-        } finally {
-            closeQuietly(ftpsClient);
-        }
-    }
-
-    /**
-     * Удаляет файл на FTPS-сервере командой DELE.
-     *
-     * @param remoteFilePath полный путь к файлу (например, "/upload/report.pdf")
-     * @throws IOException если файл не найден, нет прав или ошибка соединения
-     */
-    public void deleteFile(String remoteFilePath) throws IOException {
-        if (remoteFilePath == null || remoteFilePath.isBlank()) {
-            throw new IllegalArgumentException("Путь к удаляемому файлу не может быть пустым.");
-        }
-        FTPSClient ftpsClient = createFtpsClient();
-        // Диагностика — видно, какую команду отправляем и что отвечает сервер
-        ftpsClient.addProtocolCommandListener(
-                new PrintCommandListener(new PrintWriter(System.out), true)
-        );
-        try {
-            ftpsClient.connect(props.getHost(), props.getPort());
-            if (!ftpsClient.login(props.getUsername(), props.getPassword())) {
-
-                throw new IOException("Не удалось авторизоваться на FTPS сервере.");
-            }
-            // Защита канала данных (для DELE данные не передаются, но команду
-            // принято отправлять вместе с PBSZ/PROT для единообразия сессии)
-            ftpsClient.execPBSZ(0);
-            ftpsClient.execPROT("P");
-            ftpsClient.setUseEPSVwithIPv4(true);
-            ftpsClient.enterLocalPassiveMode();
-            boolean deleted = ftpsClient.deleteFile(remoteFilePath);
-            if (!deleted) {
-                int replyCode = ftpsClient.getReplyCode();
-                String replyString = ftpsClient.getReplyString();
-                throw new IOException(String.format(
-                        "Не удалось удалить файл '%s'. Код ответа: %d, ответ: %s",
-                        remoteFilePath, replyCode, replyString.trim()));
-            }
-            System.out.println(" Файл удалён: " + remoteFilePath);
-        } finally {
-            closeQuietly(ftpsClient);
-        }
-    }
-
-    /**
-     * Загружает файл на FTPS-сервер.
-     *
-     * @param remoteFileName полный путь к файлу на сервере (например, "/upload/report.pdf").
-     *                       Должен указывать на существующую директорию.
-     * @param inputStream    поток с данными файла; закрывается вызывающим кодом
-     * @throws IOException если файл не удалось загрузить (нет прав, директория не найдена и т.д.)
-     */
-    public void uploadFile(String remoteFileName, InputStream inputStream) throws IOException {
-        if (remoteFileName == null || remoteFileName.isBlank()) {
-            throw new IllegalArgumentException("Имя удалённого файла не может быть пустым.");
-        }
-        if (inputStream == null) {
-            throw new IllegalArgumentException("InputStream не может быть null.");
-        }
-        // BouncyCastleFtpsClient, а не обычный FTPSClient —
-        // иначе серверы с require_ssl_reuse=YES ответят 425 на канал данных
-        FTPSClient ftpsClient = createFtpsClient();
-        // Диагностика — видно каждую команду и ответ сервера
-        ftpsClient.addProtocolCommandListener(
-                new PrintCommandListener(new PrintWriter(System.out), true)
-        );
-        try {
-            // 1. Подключение
-            ftpsClient.connect(props.getHost(), props.getPort());
-            // 2. Аутентификация
-            if (!ftpsClient.login(props.getUsername(), props.getPassword())) {
-                throw new IOException("Не удалось авторизоваться на FTPS сервере. "
-                        + "Ответ: " + ftpsClient.getReplyString().trim());
-            }
-            // 3. Защита канала данных
-            ftpsClient.execPBSZ(0);
-            ftpsClient.execPROT("P");
-            // 4. Режим передачи
-            if (props.isBinaryMode()) {
-                ftpsClient.setFileType(FTP.BINARY_FILE_TYPE);
-            } else {
-                ftpsClient.setFileType(FTP.ASCII_FILE_TYPE);
-            }
-            // 5. Пассивный режим
-            ftpsClient.setUseEPSVwithIPv4(true);
-            ftpsClient.enterLocalPassiveMode();
-            // 6. (Опционально) проверка, что целевая директория существует
-            String parentDir = parentDirectoryOf(remoteFileName);
-            if (parentDir != null && !parentDir.isEmpty()) {
-                if (!ftpsClient.changeWorkingDirectory(parentDir)) {
-                    throw new IOException("Целевая директория не существует: " + parentDir
-                            + ". Ответ: " + ftpsClient.getReplyString().trim());
-                }
-            }
-            // 7. Загрузка
-            boolean success = ftpsClient.storeFile(remoteFileName, inputStream);
-            if (!success) {
-                throw new IOException(String.format(
-                        "Ошибка при загрузке '%s'. Код ответа: %d, ответ: %s",
-                        remoteFileName,
-                        ftpsClient.getReplyCode(),
-                        ftpsClient.getReplyString().trim()));
-            }
-            System.out.println(" Файл загружен: " + remoteFileName);
-        } finally {
-
-            closeQuietly(ftpsClient);
-        }
-    }
-
-    /**
-     * Возвращает путь к родительской директории для "/a/b/c.txt" > "/a/b".
-     */
-    private static String parentDirectoryOf(String path) {
-        int idx = path.lastIndexOf('/');
-        if (idx <= 0) {
-            return null;
-        }
-        return path.substring(0, idx);
     }
 }
