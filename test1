@@ -133,18 +133,33 @@ public class FtpsService {
             throw new IOException("Не удалось инициализировать SSL-контекст для FTPS", e);
         }
     }
+
     // ============================================================
     // Вспомогательные методы
     // ============================================================
     private void closeQuietly(FTPSClient ftpsClient) {
-        if (ftpsClient.isConnected()) {
+
+        if (ftpsClient == null || !ftpsClient.isConnected()) {
+            return;
+        }
+
+        try {
+            ftpsClient.logout();
+        } catch (IOException e) {
+            System.err.println(
+                    "[FTPS] Logout error: " + e.getMessage()
+            );
+        } finally {
             try {
-                ftpsClient.logout();
                 ftpsClient.disconnect();
-            } catch (IOException ignored) {
+            } catch (IOException e) {
+                System.err.println(
+                        "[FTPS] Disconnect error: " + e.getMessage()
+                );
             }
         }
     }
+
     /**
      * Удаляет пустую директорию на FTPS-сервере командой RMD.
      *
