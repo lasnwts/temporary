@@ -64,49 +64,50 @@ public class BouncyCastleFtpsClient extends FTPSClient {
             String arg
     ) throws IOException {
 
+        // Здесь super вызывает _prepareDataSocket_(),
+        // затем выполняет TLS handshake DATA-соединения.
         Socket socket = super._openDataConnection_(command, arg);
 
-        if (socket instanceof BCSSLSocket dataSslSocket) {
+        if (socket == null) {
+            return null;
+        }
 
-            BCExtendedSSLSession dataSession =
-                    dataSslSocket.getBCSession();
-
-            if (dataSession == null) {
-                throw new IOException(
-                        "Data TLS session is null"
-                );
-            }
-
-            boolean sameSession = Arrays.equals(
-                    controlSession.getId(),
-                    dataSession.getId()
+        if (!(socket instanceof BCSSLSocket dataSslSocket)) {
+            throw new IOException(
+                    "DATA socket is not BCSSLSocket: "
+                            + socket.getClass().getName()
             );
+        }
 
-            System.out.println("[FTPS] DATA TLS SESSION:");
+        BCExtendedSSLSession dataSession =
+                dataSslSocket.getBCSession();
 
-            System.out.println("  Protocol: "
-                    + dataSession.getProtocol());
+        if (dataSession == null) {
+            throw new IOException("DATA TLS session is null");
+        }
 
-            System.out.println("  Cipher: "
-                    + dataSession.getCipherSuite());
-
-            System.out.println("  PeerHost: "
-                    + dataSession.getPeerHost());
-
-            System.out.println("  SessionId: "
-                    + bytesToHex(dataSession.getId()));
-
-            System.out.println("  ControlSessionId: "
-                    + bytesToHex(controlSession.getId()));
-
-            System.out.println("  Same session ID: "
-                    + sameSession);
-
-            if (!sameSession) {
-                System.err.println(
-                        "[FTPS] WARNING: TLS session was not resumed!"
+        boolean sameSession =
+                controlSession != null
+                        && Arrays.equals(
+                        controlSession.getId(),
+                        dataSession.getId()
                 );
-            }
+
+        System.out.println("[FTPS] DATA TLS SESSION:");
+        System.out.println("  Protocol: " + dataSession.getProtocol());
+        System.out.println("  Cipher: " + dataSession.getCipherSuite());
+        System.out.println("  PeerHost: " + dataSession.getPeerHost());
+        System.out.println("  SessionId: " + bytesToHex(dataSession.getId()));
+        System.out.println("  ControlSessionId: "
+                + (controlSession == null
+                ? "null"
+                : bytesToHex(controlSession.getId())));
+        System.out.println("  Same session ID: " + sameSession);
+
+        if (!sameSession) {
+            System.err.println(
+                    "[FTPS] WARNING: TLS session was not resumed!"
+            );
         }
 
         return socket;
@@ -150,20 +151,24 @@ public class BouncyCastleFtpsClient extends FTPSClient {
      * Передаём ему конкретную сессию управляющего соединения.
      */
 
-
     @Override
     protected void _prepareDataSocket_(Socket socket) throws IOException {
 
         if (!(socket instanceof BCSSLSocket dataSslSocket)) {
-            throw new IOException("Data socket is not BCSSLSocket");
+            throw new IOException(
+                    "Data socket is not BCSSLSocket: "
+                            + socket.getClass().getName()
+            );
         }
 
         if (controlSession == null || !controlSession.isValid()) {
-            throw new IOException("Control session is invalid");
+            throw new IOException("Control TLS session is invalid");
         }
 
+        // Должно выполняться ДО TLS handshake
         dataSslSocket.setBCSessionToResume(controlSession);
 
+        System.out.println("[FTPS] DATA socket prepared");
         System.out.println("[FTPS] Session assigned: "
                 + bytesToHex(controlSession.getId()));
     }
