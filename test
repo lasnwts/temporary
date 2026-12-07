@@ -159,20 +159,32 @@ public class BouncyCastleFtpsClient extends FTPSClient {
                     + socket.getClass().getName());
         }
 
+        if (!(socket instanceof javax.net.ssl.SSLSocket sslSocket)) {
+            throw new IOException("Data socket is not SSLSocket");
+        }
+
         if (controlSession == null || !controlSession.isValid()) {
             throw new IOException("Control TLS session is invalid");
         }
 
-        // Устанавливаем hostname
-        dataSslSocket.setHost(controlSession.getPeerHost());
+        // 1. Сначала устанавливаем клиентский режим
+        sslSocket.setUseClientMode(true);
 
-        // Назначаем сессию CONTROL-соединения для повторного использования
+        // 2. Проверяем режим
+        System.out.println("[FTPS] DATA client mode: "
+                + sslSocket.getUseClientMode());
+
+        // 3. Проверяем управляющую сессию
+        System.out.println("[FTPS] CONTROL session valid: "
+                + controlSession.isValid());
+
+        System.out.println("[FTPS] CONTROL session ID: "
+                + bytesToHex(controlSession.getId()));
+
+        // 4. Назначаем сессию для повторного использования
         dataSslSocket.setBCSessionToResume(controlSession);
 
-        System.out.println("[FTPS] DATA socket prepared");
-        System.out.println("[FTPS] Peer host: " + controlSession.getPeerHost());
-        System.out.println("[FTPS] Session assigned: "
-                + bytesToHex(controlSession.getId()));
+        System.out.println("[FTPS] DATA session assigned successfully");
     }
 
 
