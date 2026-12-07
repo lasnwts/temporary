@@ -1,8 +1,0 @@
-ftp:
-  host: ms.ru
-  port: 21
-  username: ${FTP_USERNAME}
-  password: ${FTP_PASSWORD}
-  remote-directory: /test_folder
-  passive-mode: true
-  binary-mode: true
