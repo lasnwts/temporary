@@ -149,6 +149,7 @@ public class BouncyCastleFtpsClient extends FTPSClient {
      * Data TLS-соединение.
      * Передаём ему конкретную сессию управляющего соединения.
      */
+
     @Override
     protected void _prepareDataSocket_(Socket socket) throws IOException {
 
@@ -173,16 +174,13 @@ public class BouncyCastleFtpsClient extends FTPSClient {
         System.out.println("  Control peer: "
                 + controlSession.getPeerHost());
 
-        System.out.println("  Control protocol: "
-                + controlSession.getProtocol());
+        // ВАЖНО: устанавливаем имя сервера ДО TLS handshake
+        dataSslSocket.setHost(ftpsHost);
 
-        System.out.println("  Control cipher: "
-                + controlSession.getCipherSuite());
+        System.out.println("  Data peer host: "
+                + dataSslSocket.getBCSession().getPeerHost());
 
-        System.out.println("  Control session ID: "
-                + bytesToHex(controlSession.getId()));
-
-        // Настройка возобновления TLS-сессии
+        // Запрашиваем возобновление сессии Control Channel
         dataSslSocket.setBCSessionToResume(controlSession);
 
         System.out.println(
