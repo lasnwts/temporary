@@ -57,7 +57,7 @@ public class FtpsClientApplication implements CommandLineRunner {
 //        try (FileOutputStream fos = new FileOutputStream(localFile.toFile())) {
 //            // На test.rebex.net доступен файл /readme.txt
 //            ftpsService.downloadFile("/readme.txt", fos);
-        }
+//        }
 
 //        System.out.println("✅ FTPS скачивание успешно. Файл сохранён: " + localFile.toAbsolutePath());
 //
