@@ -152,42 +152,21 @@ public class BouncyCastleFtpsClient extends FTPSClient {
 
     @Override
     protected void _prepareDataSocket_(Socket socket) throws IOException {
-
         if (!(socket instanceof BCSSLSocket dataSslSocket)) {
-            throw new IOException(
-                    "Data socket is not BCSSLSocket: "
-                            + socket.getClass().getName()
-            );
+            throw new IOException("Data socket is not BCSSLSocket");
         }
 
-        if (controlSession == null || !controlSession.isValid()) {
-            throw new IOException(
-                    "Control TLS session is absent or invalid"
-            );
-        }
+        System.out.println("[FTPS] prepare: BEFORE setHost");
 
-        System.out.println("[FTPS] Preparing DATA TLS socket");
-
-        System.out.println("  Remote: "
-                + socket.getRemoteSocketAddress());
-
-        System.out.println("  Control peer: "
-                + controlSession.getPeerHost());
-
-        // ВАЖНО: устанавливаем имя сервера ДО TLS handshake
         dataSslSocket.setHost(ftpsHost);
 
-        System.out.println("  Data peer host: "
-                + dataSslSocket.getBCSession().getPeerHost());
+        System.out.println("[FTPS] prepare: AFTER setHost");
+        System.out.println("[FTPS] prepare: BEFORE setBCSessionToResume");
 
-        // Запрашиваем возобновление сессии Control Channel
         dataSslSocket.setBCSessionToResume(controlSession);
 
-        System.out.println(
-                "[FTPS] Control TLS session assigned to DATA socket"
-        );
+        System.out.println("[FTPS] prepare: AFTER setBCSessionToResume");
     }
-
 
     private static String bytesToHex(byte[] bytes) {
 
