@@ -72,8 +72,9 @@ public class BouncyCastleFtpsClient extends FTPSClient {
                     dataSslSocket.getBCSession();
 
             if (dataSession == null) {
-                System.out.println("[FTPS] ERROR: Data TLS session is null");
-                return socket;
+                throw new IOException(
+                        "Data TLS session is null"
+                );
             }
 
             boolean sameSession = Arrays.equals(
@@ -82,12 +83,30 @@ public class BouncyCastleFtpsClient extends FTPSClient {
             );
 
             System.out.println("[FTPS] DATA TLS SESSION:");
-            System.out.println("  Protocol: " + dataSession.getProtocol());
-            System.out.println("  PeerHost: " + dataSession.getPeerHost());
-            System.out.println("  SessionId: " + bytesToHex(dataSession.getId()));
+
+            System.out.println("  Protocol: "
+                    + dataSession.getProtocol());
+
+            System.out.println("  Cipher: "
+                    + dataSession.getCipherSuite());
+
+            System.out.println("  PeerHost: "
+                    + dataSession.getPeerHost());
+
+            System.out.println("  SessionId: "
+                    + bytesToHex(dataSession.getId()));
+
             System.out.println("  ControlSessionId: "
                     + bytesToHex(controlSession.getId()));
-            System.out.println("  Same session ID: " + sameSession);
+
+            System.out.println("  Same session ID: "
+                    + sameSession);
+
+            if (!sameSession) {
+                System.err.println(
+                        "[FTPS] WARNING: TLS session was not resumed!"
+                );
+            }
         }
 
         return socket;
@@ -146,20 +165,31 @@ public class BouncyCastleFtpsClient extends FTPSClient {
             );
         }
 
-        System.out.println("[FTPS] Preparing data socket:"
-                + " remote=" + socket.getRemoteSocketAddress()
-                + ", host=" + ftpsHost
-                + ", controlSessionId=" + bytesToHex(controlSession.getId()));
+        System.out.println("[FTPS] Preparing DATA TLS socket");
 
+        System.out.println("  Remote: "
+                + socket.getRemoteSocketAddress());
 
-        // Устанавливаем реальное DNS-имя FTPS-сервера
-        dataSslSocket.setHost(ftpsHost);
+        System.out.println("  Control peer: "
+                + controlSession.getPeerHost());
 
-        // Передаём конкретную сессию управляющего соединения
+        System.out.println("  Control protocol: "
+                + controlSession.getProtocol());
+
+        System.out.println("  Control cipher: "
+                + controlSession.getCipherSuite());
+
+        System.out.println("  Control session ID: "
+                + bytesToHex(controlSession.getId()));
+
+        // Настройка возобновления TLS-сессии
         dataSslSocket.setBCSessionToResume(controlSession);
 
-        System.out.println("[FTPS] Control session assigned to data socket");
+        System.out.println(
+                "[FTPS] Control TLS session assigned to DATA socket"
+        );
     }
+
 
     private static String bytesToHex(byte[] bytes) {
 
