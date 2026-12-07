@@ -1,6 +1,7 @@
 
 package ru.usb.ftps_client.service;
 
+import org.apache.commons.net.PrintCommandListener;
 import org.apache.commons.net.ftp.FTP;
 import org.apache.commons.net.ftp.FTPFile;
 import org.apache.commons.net.ftp.FTPReply;
@@ -11,6 +12,7 @@ import ru.usb.ftps_client.FtpsProperties;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.io.PrintWriter;
 import java.security.GeneralSecurityException;
 import java.util.Arrays;
 import java.util.List;
@@ -46,6 +48,13 @@ public class FtpsService {
             throws IOException {
 
         BouncyCastleFtpsClient client = createFtpsClient();
+
+        client.addProtocolCommandListener(
+                new PrintCommandListener(
+                        new PrintWriter(System.out, true),
+                        true
+                )
+        );
 
         try {
             client.connect(props.getHost(), props.getPort());
