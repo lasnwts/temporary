@@ -150,41 +150,34 @@ public class BouncyCastleFtpsClient extends FTPSClient {
      * Data TLS-соединение.
      * Передаём ему конкретную сессию управляющего соединения.
      */
-
     @Override
     protected void _prepareDataSocket_(Socket socket) throws IOException {
 
         if (!(socket instanceof BCSSLSocket dataSslSocket)) {
-            throw new IOException("Data socket is not BCSSLSocket: "
-                    + socket.getClass().getName());
-        }
-
-        if (!(socket instanceof javax.net.ssl.SSLSocket sslSocket)) {
-            throw new IOException("Data socket is not SSLSocket");
+            throw new IOException(
+                    "DATA socket is not BCSSLSocket: "
+                            + socket.getClass().getName()
+            );
         }
 
         if (controlSession == null || !controlSession.isValid()) {
             throw new IOException("Control TLS session is invalid");
         }
 
-        // 1. Сначала устанавливаем клиентский режим
-        sslSocket.setUseClientMode(true);
+        // Передаём hostname для DATA TLS-соединения (в том числе SNI)
+        dataSslSocket.setHost(ftpsHost);
 
-        // 2. Проверяем режим
-        System.out.println("[FTPS] DATA client mode: "
-                + sslSocket.getUseClientMode());
-
-        // 3. Проверяем управляющую сессию
-        System.out.println("[FTPS] CONTROL session valid: "
-                + controlSession.isValid());
-
-        System.out.println("[FTPS] CONTROL session ID: "
-                + bytesToHex(controlSession.getId()));
-
-        // 4. Назначаем сессию для повторного использования
+        // Назначаем конкретную сессию CONTROL-соединения
+        // для обязательного повторного использования.
         dataSslSocket.setBCSessionToResume(controlSession);
 
-        System.out.println("[FTPS] DATA session assigned successfully");
+        System.out.println("[FTPS] DATA socket prepared");
+        System.out.println("[FTPS] Host: " + ftpsHost);
+        System.out.println("[FTPS] CONTROL session valid: "
+                + controlSession.isValid());
+        System.out.println("[FTPS] CONTROL session ID: "
+                + bytesToHex(controlSession.getId()));
+        System.out.println("[FTPS] DATA session assigned");
     }
 
 
