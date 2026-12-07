@@ -150,23 +150,41 @@ public class BouncyCastleFtpsClient extends FTPSClient {
      * Передаём ему конкретную сессию управляющего соединения.
      */
 
+
     @Override
     protected void _prepareDataSocket_(Socket socket) throws IOException {
+
         if (!(socket instanceof BCSSLSocket dataSslSocket)) {
-            throw new IOException("Data socket is not BCSSLSocket");
+            throw new IOException(
+                    "Data socket is not BCSSLSocket: "
+                            + socket.getClass().getName()
+            );
         }
 
-        System.out.println("[FTPS] prepare: BEFORE setHost");
+        if (controlSession == null || !controlSession.isValid()) {
+            throw new IOException(
+                    "Control TLS session is absent or invalid"
+            );
+        }
 
-        dataSslSocket.setHost(ftpsHost);
+        System.out.println("[FTPS] Preparing DATA TLS socket");
+        System.out.println("  Remote: " + socket.getRemoteSocketAddress());
+        System.out.println("  Control peer: " + controlSession.getPeerHost());
+        System.out.println("  Control session: "
+                + bytesToHex(controlSession.getId()));
 
-        System.out.println("[FTPS] prepare: AFTER setHost");
-        System.out.println("[FTPS] prepare: BEFORE setBCSessionToResume");
-
+        // Сначала назначаем сессию для TLS Session Reuse
         dataSslSocket.setBCSessionToResume(controlSession);
 
-        System.out.println("[FTPS] prepare: AFTER setBCSessionToResume");
+        System.out.println("[FTPS] Control session assigned to DATA socket");
+
+        // Затем задаём имя TLS-сервера
+        dataSslSocket.setHost(controlSession.getPeerHost());
+
+        System.out.println("[FTPS] Data host: "
+                + controlSession.getPeerHost());
     }
+
 
     private static String bytesToHex(byte[] bytes) {
 
