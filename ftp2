@@ -1,0 +1,16 @@
+package ru.usb.ftps_client.service;
+
+import org.apache.commons.net.ftp.FTPClient;
+import org.apache.commons.net.ftp.FTPReply;
+
+public final class FTPReplyUtil {
+
+    private FTPReplyUtil() {
+    }
+
+    public static boolean isPositiveCompletion(FTPClient client) {
+        return FTPReply.isPositiveCompletion(
+                client.getReplyCode()
+        );
+    }
+}
