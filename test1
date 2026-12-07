@@ -93,7 +93,24 @@ public class FtpsService {
                     throw new IOException("Не удалось перейти в директорию: " + remoteDirectory);
                 }
             }
-            FTPFile[] files = ftpsClient.listFiles();
+            FTPFile[] files;
+
+            ftpsClient.setEnabledSessionCreation(false);
+
+            try {
+                files = ftpsClient.listFiles();
+
+                if (files == null || files.length == 0) {
+                    System.out.println(
+                            "listFiles() вернул пустой массив. Пробуем mlistDir()..."
+                    );
+
+                    files = ftpsClient.mlistDir();
+                }
+            } finally {
+                ftpsClient.setEnabledSessionCreation(true);
+            }
+            
             if (files == null || files.length == 0) {
                 System.out.println("listFiles() вернул пустой массив. Пробуем mlistDir()...");
                 files = ftpsClient.mlistDir();
