@@ -96,15 +96,10 @@ public class BouncyCastleFtpsClient extends FTPSClient {
      * которую сервер должен принять для Session Reuse.
      */
 
-
     @Override
     protected void _prepareDataSocket_(Socket socket) throws IOException {
 
         System.out.println("[FTPS] PREPARE DATA SOCKET ENTER");
-
-        if (socket == null) {
-            throw new IOException("DATA socket is null");
-        }
 
         if (!(socket instanceof BCSSLSocket dataSslSocket)) {
             throw new IOException(
@@ -113,52 +108,27 @@ public class BouncyCastleFtpsClient extends FTPSClient {
             );
         }
 
-        if (!(socket instanceof SSLSocket sslSocket)) {
-            throw new IOException(
-                    "DATA socket is not SSLSocket: "
-                            + socket.getClass().getName()
-            );
-        }
-
         if (controlSession == null || !controlSession.isValid()) {
             throw new IOException("CONTROL TLS session is invalid");
         }
 
-        // 1. Настраиваем DATA-соединение
-        sslSocket.setUseClientMode(true);
-        sslSocket.setEnabledProtocols(TLS_PROTOCOLS);
-
-        dataSslSocket.setHost(ftpsHost);
-
-        // 2. Проверяем настройки DATA-соединения
-        System.out.println("[FTPS][DATA][CONFIG]");
-        System.out.println("Host: " + ftpsHost);
-        System.out.println("Client mode: " + sslSocket.getUseClientMode());
-        System.out.println("Enabled protocols: "
-                + Arrays.toString(sslSocket.getEnabledProtocols()));
-
-        // 3. Информация о CONTROL-сессии
-        System.out.println("[FTPS][RESUME CHECK]");
-        System.out.println("CONTROL session class: "
-                + controlSession.getClass().getName());
+        System.out.println("[FTPS][SESSION REUSE]");
         System.out.println("CONTROL session ID: "
                 + bytesToHex(controlSession.getId()));
         System.out.println("CONTROL peer host: "
                 + controlSession.getPeerHost());
         System.out.println("CONTROL protocol: "
                 + controlSession.getProtocol());
-        System.out.println("CONTROL valid: "
-                + controlSession.isValid());
 
-        // 4. Назначаем CONTROL-сессию для повторного использования.
-        // Это должно произойти до TLS handshake.
+        // Передаём CONTROL-сессию DATA-соединению
         dataSslSocket.setBCSessionToResume(controlSession);
 
-        System.out.println(
-                "[FTPS] CONTROL SESSION ASSIGNED TO DATA SOCKET"
-        );
-    }
+        // Устанавливаем hostname непосредственно из CONTROL-сессии
+        dataSslSocket.setHost(controlSession.getPeerHost());
 
+        System.out.println("[FTPS] SESSION ASSIGNED");
+    }
+    
 
     /**
      * Дополнительная диагностика после TLS handshake DATA-соединения.
